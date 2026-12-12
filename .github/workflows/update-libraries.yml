@@ -20,25 +20,29 @@ jobs:
   update-pin:
     runs-on: ubuntu-latest
     steps:
-      - name: Resolve latest libraries tag
+      - name: Resolve latest libraries release
         id: latest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          git ls-remote --tags "$LIBS_REPO" |
-            awk '{print $2}' |
-            sed 's|refs/tags/||' |
-            grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' |
-            sort -V |
-            tail -1 > /tmp/libs_tag.txt
-          LIBS_TAG=$(cat /tmp/libs_tag.txt)
-          if [ -z "$LIBS_TAG" ]; then
-            echo "::error::No semver tag found on $LIBS_REPO"
+          # Follow Umbrella's latest RELEASE, never its highest tag: Umbrella
+          # publishes pre-release versions as plain version tags, so "highest
+          # x.y.z tag" pinned a pre-release on 2026-12-07. releases/latest
+          # excludes drafts and pre-releases by definition.
+          LIBS_TAG=$(gh api "$LIBS_API/releases/latest" --jq '.tag_name')
+          if [ -z "$LIBS_TAG" ] || [ "$LIBS_TAG" = "null" ]; then
+            echo "::error::No release found on $LIBS_REPO"
             exit 1
           fi
           LIBS_SHA=$(git ls-remote --tags "$LIBS_REPO" "refs/tags/$LIBS_TAG" | awk '{print $1}')
+          if [ -z "$LIBS_SHA" ]; then
+            echo "::error::Release tag $LIBS_TAG has no ref on $LIBS_REPO"
+            exit 1
+          fi
           echo "tag=$LIBS_TAG" >> "$GITHUB_OUTPUT"
           echo "sha=$LIBS_SHA" >> "$GITHUB_OUTPUT"
-          echo "Latest libraries tag: $LIBS_TAG ($LIBS_SHA)"
+          echo "Latest libraries release: $LIBS_TAG ($LIBS_SHA)"
 
       - name: Check current pin
         id: pin
